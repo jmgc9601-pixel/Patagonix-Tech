@@ -1,9 +1,14 @@
 import type { PropsWithChildren } from 'react';
 import { BrowserRouter } from 'react-router-dom';
+import { AuthProvider } from '../../features/auth/AuthProvider';
 
 /**
- * Composes application-level context providers and client-side routing.
+ * Composes application-level routing and global context providers.
  */
 export function AppProviders({ children }: PropsWithChildren) {
-  return <BrowserRouter>{children}</BrowserRouter>;
+  return (
+    <BrowserRouter>
+      <AuthProvider>{children}</AuthProvider>
+    </BrowserRouter>
+  );
 }

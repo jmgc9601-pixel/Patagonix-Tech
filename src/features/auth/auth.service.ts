@@ -1,0 +1,315 @@
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type Auth,
+  type Unsubscribe,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  type Firestore,
+} from 'firebase/firestore';
+import {
+  getFirebaseAuth,
+  getFirebaseDb,
+} from '../../services/firebase/firebaseConfig';
+import type {
+  AuthSessionResult,
+  LoginCredentials,
+  RegisterCredentials,
+  User,
+  UserProfile,
+  UserRole,
+} from './auth.types';
+
+const USERS_COLLECTION = 'users';
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  'auth/invalid-email': 'El correo electrónico no tiene un formato válido.',
+  'auth/user-disabled': 'Esta cuenta fue deshabilitada. Contacta al administrador.',
+  'auth/user-not-found': 'Correo electrónico o contraseña incorrectos.',
+  'auth/wrong-password': 'Correo electrónico o contraseña incorrectos.',
+  'auth/invalid-credential': 'Correo electrónico o contraseña incorrectos.',
+  'auth/email-already-in-use': 'Ya existe una cuenta registrada con este correo electrónico.',
+  'auth/weak-password': 'La contraseña es demasiado débil. Usa al menos 6 caracteres.',
+  'auth/too-many-requests': 'Demasiados intentos fallidos. Intenta nuevamente en unos minutos.',
+  'auth/network-request-failed': 'Error de conexión. Verifica tu acceso a internet e intenta nuevamente.',
+  'auth/popup-closed-by-user': 'Cerraste la ventana de Google antes de completar el inicio de sesión.',
+  'auth/popup-blocked': 'El navegador bloqueó la ventana emergente de Google. Habilita los pop-ups e intenta nuevamente.',
+  'auth/cancelled-popup-request': 'Se canceló la solicitud anterior de inicio de sesión con Google.',
+  'auth/account-exists-with-different-credential': 'Ya existe una cuenta con ese correo usando otro método de acceso.',
+  'auth/operation-not-allowed': 'Este método de inicio de sesión no está habilitado en Firebase.',
+  'auth/unauthorized-domain': 'Este dominio no está autorizado para autenticación en Firebase.',
+  'auth/not-configured': 'Firebase no está configurado. Completa las variables de entorno VITE_FIREBASE_*.',
+  'permission-denied': 'No tienes permisos para realizar esta operación en la base de datos.',
+};
+
+interface FirebaseErrorLike {
+  code: string;
+  message?: string;
+}
+
+export class AuthConfigurationError extends Error {
+  readonly code = 'auth/not-configured';
+
+  constructor() {
+    super(AUTH_ERROR_MESSAGES['auth/not-configured']);
+    this.name = 'AuthConfigurationError';
+  }
+}
+
+function isFirebaseErrorLike(error: unknown): error is FirebaseErrorLike {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  );
+}
+
+/**
+ * Translates Firebase Auth/Firestore error codes into clear, user-facing Spanish messages.
+ */
+export function mapAuthError(error: unknown): string {
+  if (isFirebaseErrorLike(error)) {
+    const mapped = AUTH_ERROR_MESSAGES[error.code];
+    if (mapped) {
+      return mapped;
+    }
+  }
+
+  return 'Ocurrió un error inesperado en la autenticación. Intenta nuevamente.';
+}
+
+function requireFirebaseServices(): { auth: Auth; db: Firestore } {
+  const auth = getFirebaseAuth();
+  const db = getFirebaseDb();
+
+  if (!auth || !db) {
+    throw new AuthConfigurationError();
+  }
+
+  return { auth, db };
+}
+
+async function ensureSessionPersistence(auth: Auth): Promise<void> {
+  await setPersistence(auth, browserLocalPersistence);
+}
+
+function parseUserRole(rawRole: unknown): UserRole {
+  return rawRole === 'admin' ? 'admin' : 'customer';
+}
+
+function isTimestampLike(value: unknown): value is { toDate: () => Date } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'toDate' in value &&
+    typeof value.toDate === 'function'
+  );
+}
+
+function normalizeTimestamp(value: unknown): string {
+  if (isTimestampLike(value)) {
+    return value.toDate().toISOString();
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  return new Date().toISOString();
+}
+
+function toUserSummary(profile: UserProfile): User {
+  return {
+    uid: profile.uid,
+    email: profile.email,
+    displayName: profile.displayName,
+    photoURL: profile.photoURL,
+    role: profile.role,
+  };
+}
+
+function buildProfileFromSnapshot(
+  firebaseUser: FirebaseUser,
+  data: Record<string, unknown>,
+): UserProfile {
+  return {
+    uid: firebaseUser.uid,
+    email:
+      typeof data.email === 'string' && data.email.length > 0
+        ? data.email
+        : firebaseUser.email ?? '',
+    displayName:
+      typeof data.displayName === 'string'
+        ? data.displayName
+        : firebaseUser.displayName,
+    photoURL:
+      typeof data.photoURL === 'string' ? data.photoURL : firebaseUser.photoURL,
+    role: parseUserRole(data.role),
+    createdAt: normalizeTimestamp(data.createdAt),
+    updatedAt: normalizeTimestamp(data.updatedAt),
+  };
+}
+
+async function createCustomerProfile(
+  db: Firestore,
+  firebaseUser: FirebaseUser,
+  overrideDisplayName?: string,
+): Promise<UserProfile> {
+  const userRef = doc(db, USERS_COLLECTION, firebaseUser.uid);
+  const displayName =
+    overrideDisplayName?.trim() || firebaseUser.displayName || null;
+  const email = firebaseUser.email ?? '';
+  const photoURL = firebaseUser.photoURL ?? null;
+
+  await setDoc(userRef, {
+    uid: firebaseUser.uid,
+    email,
+    displayName,
+    photoURL,
+    role: 'customer',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  const nowIso = new Date().toISOString();
+  return {
+    uid: firebaseUser.uid,
+    email,
+    displayName,
+    photoURL,
+    role: 'customer',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Retrieves an existing Firestore profile for the authenticated user,
+ * or creates one with default 'customer' role if none exists yet.
+ */
+export async function syncUserProfile(
+  firebaseUser: FirebaseUser,
+  overrideDisplayName?: string,
+): Promise<AuthSessionResult> {
+  const { db } = requireFirebaseServices();
+  const userRef = doc(db, USERS_COLLECTION, firebaseUser.uid);
+  const snapshot = await getDoc(userRef);
+
+  const profile = snapshot.exists()
+    ? buildProfileFromSnapshot(
+        firebaseUser,
+        snapshot.data() as Record<string, unknown>,
+      )
+    : await createCustomerProfile(db, firebaseUser, overrideDisplayName);
+
+  return {
+    user: toUserSummary(profile),
+    profile,
+  };
+}
+
+/**
+ * Registers a new account with email/password and creates its Firestore profile with role 'customer'.
+ */
+export async function registerWithEmail({
+  displayName,
+  email,
+  password,
+}: RegisterCredentials): Promise<AuthSessionResult> {
+  const { auth, db } = requireFirebaseServices();
+  const normalizedName = displayName.trim();
+  const normalizedEmail = email.trim();
+
+  await ensureSessionPersistence(auth);
+  const credential = await createUserWithEmailAndPassword(
+    auth,
+    normalizedEmail,
+    password,
+  );
+
+  await updateProfile(credential.user, { displayName: normalizedName });
+
+  const profile = await createCustomerProfile(
+    db,
+    credential.user,
+    normalizedName,
+  );
+
+  return {
+    user: toUserSummary(profile),
+    profile,
+  };
+}
+
+/**
+ * Signs in with email and password while preserving persistent session state.
+ */
+export async function loginWithEmail({
+  email,
+  password,
+}: LoginCredentials): Promise<AuthSessionResult> {
+  const { auth } = requireFirebaseServices();
+  await ensureSessionPersistence(auth);
+  const credential = await signInWithEmailAndPassword(
+    auth,
+    email.trim(),
+    password,
+  );
+
+  return syncUserProfile(credential.user);
+}
+
+/**
+ * Signs in using Google OAuth popup and assigns 'customer' role on first login.
+ */
+export async function loginWithGoogle(): Promise<AuthSessionResult> {
+  const { auth } = requireFirebaseServices();
+  await ensureSessionPersistence(auth);
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const credential = await signInWithPopup(auth, provider);
+  return syncUserProfile(credential.user);
+}
+
+/**
+ * Signs out the currently authenticated user.
+ */
+export async function logoutUser(): Promise<void> {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    return;
+  }
+
+  await signOut(auth);
+}
+
+/**
+ * Subscribes to Firebase Authentication state changes and resolves safely if Firebase is not configured.
+ */
+export function subscribeToAuthState(
+  onUserChange: (firebaseUser: FirebaseUser | null) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    onUserChange(null);
+    return () => {};
+  }
+
+  return onAuthStateChanged(auth, onUserChange, onError);
+}

@@ -5,6 +5,8 @@ import {
   type FirebaseApp,
   type FirebaseOptions,
 } from 'firebase/app';
+import { getAuth, type Auth } from 'firebase/auth';
+import { getFirestore, type Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -44,4 +46,20 @@ export function getFirebaseApp(): FirebaseApp | null {
   }
 
   return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+}
+
+/**
+ * Returns the Firebase Auth instance when Firebase is configured, or null otherwise.
+ */
+export function getFirebaseAuth(): Auth | null {
+  const app = getFirebaseApp();
+  return app ? getAuth(app) : null;
+}
+
+/**
+ * Returns the Cloud Firestore instance when Firebase is configured, or null otherwise.
+ */
+export function getFirebaseDb(): Firestore | null {
+  const app = getFirebaseApp();
+  return app ? getFirestore(app) : null;
 }
