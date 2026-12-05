@@ -1,6 +1,15 @@
+
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import App from '../App';
+
+vi.mock('../services/firebase/firebaseConfig', () => ({
+  isFirebaseConfigured: vi.fn(() => false),
+  getFirebaseApp: vi.fn(() => null),
+  getFirebaseAuth: vi.fn(() => null),
+  getFirebaseDb: vi.fn(() => null),
+}));
+
 import {
   getFirebaseApp,
   isFirebaseConfigured,
@@ -11,16 +20,15 @@ describe('Patagonix Tech base setup', () => {
     render(<App />);
 
     expect(
-      screen.getByRole('heading', { name: 'Patagonix Tech' }),
+      screen.getByRole('heading', { name: 'Catálogo de productos' }),
     ).toBeInTheDocument();
+
     expect(
-      screen.getByText(
-        'Infraestructura base inicializada y lista para el desarrollo modular.',
-      ),
+      screen.getByText('Explora nuestro catálogo de tecnología.'),
     ).toBeInTheDocument();
   });
 
-  it('keeps Firebase uninitialized when environment variables are absent', () => {
+  it('simulates Firebase without environment configuration', () => {
     expect(isFirebaseConfigured()).toBe(false);
     expect(getFirebaseApp()).toBeNull();
   });

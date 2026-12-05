@@ -2,85 +2,42 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
-    }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
+    // Verificar si el usuario es administrador
     function isAdmin() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return request.auth != null
+        && request.auth.token.admin == true;
     }
 
-    function isValidUserCreate(userId) {
-      return request.resource.data.keys().hasOnly([
-          'uid',
-          'email',
-          'displayName',
-          'photoURL',
-          'role',
-          'createdAt',
-          'updatedAt'
-        ])
+    match /products/{productId} {
+
+      // Los visitantes pueden consultar productos activos.
+      // Los administradores pueden consultar todos.
+      allow get, list: if isAdmin() || resource.data.active == true;
+
+      // Solo administradores pueden crear o actualizar productos.
+      allow create, update: if isAdmin()
         && request.resource.data.keys().hasAll([
-          'uid',
-          'email',
-          'role',
-          'createdAt',
-          'updatedAt'
+          'name', 'description', 'price', 'category',
+          'imageUrl', 'stock', 'active'
         ])
-        && request.resource.data.uid == userId
-        && request.resource.data.email is string
-        && request.resource.data.email.size() > 0
-        && (request.resource.data.displayName == null || request.resource.data.displayName is string)
-        && (request.resource.data.photoURL == null || request.resource.data.photoURL is string)
-        && request.resource.data.role == 'customer';
-    }
-
-    function isValidUserSelfUpdate(userId) {
-      return request.resource.data.keys().hasOnly([
-          'uid',
-          'email',
-          'displayName',
-          'photoURL',
-          'role',
-          'createdAt',
-          'updatedAt'
+        && request.resource.data.keys().hasOnly([
+          'name', 'description', 'price', 'category',
+          'imageUrl', 'stock', 'active', 'createdAt', 'updatedAt'
         ])
-        && request.resource.data.uid == userId
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.email == resource.data.email
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.createdAt == resource.data.createdAt
-        && (request.resource.data.displayName == null || request.resource.data.displayName is string)
-        && (request.resource.data.photoURL == null || request.resource.data.photoURL is string);
-    }
+        && request.resource.data.name is string
+        && request.resource.data.description is string
+        && request.resource.data.price is number
+        && request.resource.data.price >= 0
+        && request.resource.data.category is string
+        && (request.resource.data.imageUrl == null
+          || request.resource.data.imageUrl is string)
+        && request.resource.data.stock is int
+        && request.resource.data.stock >= 0
+        && request.resource.data.active is bool;
 
-    match /users/{userId} {
-      // Cada usuario puede leer únicamente su propio perfil; los administradores pueden consultar y listar usuarios.
-      allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
-
-      // Al registrarse o ingresar por primera vez con Google, solo se permite crear el perfil con rol 'customer'.
-      allow create: if isOwner(userId) && isValidUserCreate(userId);
-
-      // El usuario nunca puede modificar su rol, uid, email ni createdAt desde el cliente.
-      allow update: if (isOwner(userId) && isValidUserSelfUpdate(userId)) || isAdmin();
+      // Solo administradores pueden eliminar productos.
       allow delete: if isAdmin();
-    }
-
-    // Colecciones administrativas reservadas exclusivamente para administradores verificados en Firestore.
-    match /admin/{document=**} {
-      allow read, write: if isAdmin();
-    }
-
-    // Bloqueo por defecto para colecciones no habilitadas.
-    match /{document=**} {
-      allow read, write: if false;
     }
   }
 }

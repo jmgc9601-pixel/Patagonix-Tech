@@ -3,9 +3,6 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthLoadingScreen } from './components/AuthLoadingScreen';
 import { useAuth } from './useAuth';
 
-/**
- * Route guard restricting access exclusively to users with the 'admin' role.
- */
 export function AdminRoute({ children }: PropsWithChildren) {
   const { isAuthenticated, isAdmin, initializing } = useAuth();
   const location = useLocation();
@@ -24,3 +21,4 @@ export function AdminRoute({ children }: PropsWithChildren) {
 
   return children ? <>{children}</> : <Outlet />;
 }
+

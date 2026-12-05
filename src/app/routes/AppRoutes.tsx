@@ -1,4 +1,4 @@
-import { ShieldAlert, ShieldCheck, UserCheck } from 'lucide-react';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { MainLayout } from '../../components/layout/MainLayout';
 import { AdminRoute } from '../../features/auth/AdminRoute';
@@ -6,66 +6,7 @@ import { Login } from '../../features/auth/Login';
 import { ProtectedRoute } from '../../features/auth/ProtectedRoute';
 import { Register } from '../../features/auth/Register';
 import { useAuth } from '../../features/auth/useAuth';
-
-function StartupHome() {
-  const { user, isAuthenticated, isAdmin } = useAuth();
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-        Patagonix Tech
-      </h1>
-      <p className="mt-2 text-slate-600">
-        Infraestructura base inicializada y lista para el desarrollo modular.
-      </p>
-
-      {isAuthenticated && user ? (
-        <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-          <UserCheck className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
-          <span>
-            Sesión iniciada como{' '}
-            <strong>{user.displayName || user.email}</strong> (rol:{' '}
-            <code className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold">
-              {user.role}
-            </code>
-            ).
-          </span>
-          <div className="flex flex-wrap gap-2 sm:ml-auto">
-            <Link
-              to="/profile"
-              className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-300 transition hover:bg-emerald-100"
-            >
-              Ver perfil
-            </Link>
-            {isAdmin && (
-              <Link
-                to="/admin"
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
-              >
-                Panel admin
-              </Link>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            to="/login"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500"
-          >
-            Iniciar sesión
-          </Link>
-          <Link
-            to="/register"
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            Crear cuenta
-          </Link>
-        </div>
-      )}
-    </section>
-  );
-}
+import { ProductCatalogPage } from '../../features/products/ProductCatalogPage';
 
 function ProfilePage() {
   const { user, profile } = useAuth();
@@ -172,7 +113,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<MainLayout />}>
         {/* Rutas públicas */}
-        <Route path="/" element={<StartupHome />} />
+        <Route path="/" element={<ProductCatalogPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
