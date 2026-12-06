@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useCart } from '../cart/useCart';
 import { getActiveProductById } from './product.service';
 import type { Product } from '../../types/Product';
+import { useCartToast } from '../cart/useCartToast';
+import { CartToast } from '../cart/CartToast';
 
 const currencyFormatter = new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -13,7 +15,19 @@ const currencyFormatter = new Intl.NumberFormat('es-CO', {
 
 export function ProductDetailPage() {
   const { productId } = useParams();
-  const { addToCart } = useCart();
+  const { items, addToCart } = useCart();
+  const { message, showCartToast, dismissToast } = useCartToast();
+
+  function handleAddToCart() {
+  const alreadyInCart = items.some(
+    (item) => item.product.id === product?.id,
+  );
+
+  if (!product) return;
+
+  addToCart(product);
+  showCartToast(alreadyInCart);
+}
 
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +140,7 @@ export function ProductDetailPage() {
 
           <button
             type="button"
-            onClick={() => addToCart(product)}
+            onClick={handleAddToCart}
             disabled={product.stock <= 0}
             className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
@@ -135,6 +149,7 @@ export function ProductDetailPage() {
           </button>
         </div>
       </div>
+      <CartToast message={message} onClose={dismissToast} />
     </section>
   );
 }

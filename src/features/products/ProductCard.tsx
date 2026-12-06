@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { useCart } from '../cart/useCart';
 import type { Product } from '../../types/Product';
+import { useCartToast } from '../cart/useCartToast';
+import { CartToast } from '../cart/CartToast';
 
 interface ProductCardProps {
   product: Product;
@@ -14,7 +16,17 @@ const currencyFormatter = new Intl.NumberFormat('es-CO', {
 });
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { addToCart } = useCart();
+  const { items, addToCart } = useCart();
+  const { message, showCartToast, dismissToast } = useCartToast();
+
+function handleAddToCart() {
+  const alreadyInCart = items.some(
+    (item) => item.product.id === product.id,
+  );
+
+  addToCart(product);
+  showCartToast(alreadyInCart);
+}
 
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md">
@@ -63,7 +75,7 @@ export function ProductCard({ product }: ProductCardProps) {
 
         <button
           type="button"
-          onClick={() => addToCart(product)}
+          onClick={handleAddToCart}
           disabled={product.stock <= 0}
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
@@ -71,6 +83,7 @@ export function ProductCard({ product }: ProductCardProps) {
           Agregar al carrito
         </button>
       </div>
+      <CartToast message={message} onClose={dismissToast} />
     </article>
   );
 }
