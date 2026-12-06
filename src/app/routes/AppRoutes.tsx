@@ -7,6 +7,8 @@ import { ProtectedRoute } from '../../features/auth/ProtectedRoute';
 import { Register } from '../../features/auth/Register';
 import { useAuth } from '../../features/auth/useAuth';
 import { ProductCatalogPage } from '../../features/products/ProductCatalogPage';
+import { ProductDetailPage } from '../../features/products/ProductDetailPage';
+import { CartPage } from '../../features/cart/CartPage';
 
 function ProfilePage() {
   const { user, profile } = useAuth();
@@ -114,6 +116,8 @@ export function AppRoutes() {
       <Route element={<MainLayout />}>
         {/* Rutas públicas */}
         <Route path="/" element={<ProductCatalogPage />} />
+        <Route path="/products/:productId" element={<ProductDetailPage />} />
+        <Route path="/cart" element={<CartPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />

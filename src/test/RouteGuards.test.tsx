@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/routes/AppRoutes';
 import { AuthContext } from '../features/auth/AuthContext';
 import type { AuthContextValue, User } from '../features/auth/auth.types';
+import { CartProvider } from '../features/cart/CartProvider';
 
 function renderRoutesWithAuth(
   initialRoute: string,
@@ -28,9 +29,11 @@ function renderRoutesWithAuth(
 
   return render(
     <AuthContext.Provider value={defaultValue}>
-      <MemoryRouter initialEntries={[initialRoute]}>
+      <CartProvider>
+       <MemoryRouter initialEntries={[initialRoute]}>
         <AppRoutes />
-      </MemoryRouter>
+       </MemoryRouter>
+      </CartProvider>
     </AuthContext.Provider>,
   );
 }

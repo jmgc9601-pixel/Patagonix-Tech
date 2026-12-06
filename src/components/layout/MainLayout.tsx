@@ -1,6 +1,7 @@
-import { Cpu, LogOut, Shield, User as UserIcon } from 'lucide-react';
+import { Cpu, LogOut, Shield, User as UserIcon, ShoppingCart } from 'lucide-react';
 import { Link, Outlet } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
+import { useCart } from '../../features/cart/useCart';
 
 /**
  * Root application layout shell for Patagonix Tech.
@@ -8,6 +9,7 @@ import { useAuth } from '../../features/auth/useAuth';
 export function MainLayout() {
   const { user, isAuthenticated, isAdmin, initializing, loading, logout } =
     useAuth();
+    const { totalItems } = useCart();
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
@@ -20,6 +22,18 @@ export function MainLayout() {
             <Cpu className="h-6 w-6 text-indigo-600" aria-hidden="true" />
             <span className="text-lg font-semibold tracking-tight">
               Patagonix Tech
+            </span>
+          </Link>
+
+          <Link
+            to="/cart"
+            aria-label={`Carrito, ${totalItems} artículos`}
+            className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <ShoppingCart className="h-5 w-5" />
+            <span>Carrito</span>
+            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white">
+             {totalItems}
             </span>
           </Link>
 

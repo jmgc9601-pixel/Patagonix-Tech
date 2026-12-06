@@ -3,19 +3,49 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Verificar si el usuario es administrador
     function isAdmin() {
       return request.auth != null
         && request.auth.token.admin == true;
     }
 
+    // Perfiles de usuario
+    match /users/{userId} {
+      allow get: if request.auth != null
+        && (request.auth.uid == userId || isAdmin());
+
+      allow list: if isAdmin();
+
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'customer'
+        && request.resource.data.keys().hasAll([
+          'uid', 'email', 'displayName', 'photoURL',
+          'role', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL',
+          'role', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if request.auth != null
+        && (
+          (request.auth.uid == userId
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.createdAt == resource.data.createdAt)
+          || isAdmin()
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Catálogo de productos
     match /products/{productId} {
+      allow get, list: if isAdmin()
+        || resource.data.active == true;
 
-      // Los visitantes pueden consultar productos activos.
-      // Los administradores pueden consultar todos.
-      allow get, list: if isAdmin() || resource.data.active == true;
-
-      // Solo administradores pueden crear o actualizar productos.
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasAll([
           'name', 'description', 'price', 'category',
@@ -36,7 +66,6 @@ service cloud.firestore {
         && request.resource.data.stock >= 0
         && request.resource.data.active is bool;
 
-      // Solo administradores pueden eliminar productos.
       allow delete: if isAdmin();
     }
   }
