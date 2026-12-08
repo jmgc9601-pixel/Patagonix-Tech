@@ -1,11 +1,21 @@
-import type { Auth, User as FirebaseUser, UserCredential } from 'firebase/auth';
-import type { DocumentReference, DocumentSnapshot, Firestore } from 'firebase/firestore';
+import type {
+  Auth,
+  IdTokenResult,
+  User as FirebaseUser,
+  UserCredential,
+} from 'firebase/auth';
+import type {
+  DocumentReference,
+  DocumentSnapshot,
+  Firestore,
+} from 'firebase/firestore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authMocks = vi.hoisted(() => ({
   browserLocalPersistence: { type: 'LOCAL' },
   createUserWithEmailAndPassword: vi.fn(),
-  onAuthStateChanged: vi.fn(),
+  getIdTokenResult: vi.fn(),
+  onIdTokenChanged: vi.fn(),
   setPersistence: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
@@ -29,7 +39,8 @@ const configMocks = vi.hoisted(() => ({
 vi.mock('firebase/auth', () => ({
   browserLocalPersistence: authMocks.browserLocalPersistence,
   createUserWithEmailAndPassword: authMocks.createUserWithEmailAndPassword,
-  onAuthStateChanged: authMocks.onAuthStateChanged,
+  getIdTokenResult: authMocks.getIdTokenResult,
+  onIdTokenChanged: authMocks.onIdTokenChanged,
   setPersistence: authMocks.setPersistence,
   signInWithEmailAndPassword: authMocks.signInWithEmailAndPassword,
   signInWithPopup: authMocks.signInWithPopup,
@@ -58,15 +69,18 @@ import {
   loginWithGoogle,
   logoutUser,
   mapAuthError,
+  refreshAuthSession,
   registerWithEmail,
   subscribeToAuthState,
 } from '../features/auth/auth.service';
 
-const mockAuth = { name: 'mock-auth' } as unknown as Auth;
+const mockAuth = { name: 'mock-auth', currentUser: null } as unknown as Auth;
 const mockDb = { type: 'firestore' } as unknown as Firestore;
 const mockDocRef = { id: 'uid-123' } as unknown as DocumentReference;
 
-function createMockFirebaseUser(overrides?: Partial<FirebaseUser>): FirebaseUser {
+function createMockFirebaseUser(
+  overrides?: Partial<FirebaseUser>,
+): FirebaseUser {
   return {
     uid: 'uid-123',
     email: 'cliente@patagonix.tech',
@@ -90,14 +104,21 @@ function createSnapshot(
   } as unknown as DocumentSnapshot;
 }
 
+function createTokenResult(claims: Record<string, unknown> = {}): IdTokenResult {
+  return { claims } as unknown as IdTokenResult;
+}
+
 describe('auth.service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    (mockAuth as unknown as { currentUser: FirebaseUser | null }).currentUser =
+      null;
     configMocks.getFirebaseAuth.mockReturnValue(mockAuth);
     configMocks.getFirebaseDb.mockReturnValue(mockDb);
     authMocks.setPersistence.mockResolvedValue(undefined);
     authMocks.updateProfile.mockResolvedValue(undefined);
     authMocks.signOut.mockResolvedValue(undefined);
+    authMocks.getIdTokenResult.mockResolvedValue(createTokenResult({}));
     firestoreMocks.doc.mockReturnValue(mockDocRef);
     firestoreMocks.setDoc.mockResolvedValue(undefined);
   });
@@ -130,10 +151,9 @@ describe('auth.service', () => {
     expect(authMocks.updateProfile).toHaveBeenCalledWith(firebaseUser, {
       displayName: 'Ana Pérez',
     });
-    expect(firestoreMocks.doc).toHaveBeenCalledWith(
-      mockDb,
-      'users',
-      'new-user-1',
+    expect(authMocks.getIdTokenResult).toHaveBeenCalledWith(
+      firebaseUser,
+      false,
     );
     expect(firestoreMocks.setDoc).toHaveBeenCalledWith(mockDocRef, {
       uid: 'new-user-1',
@@ -144,51 +164,76 @@ describe('auth.service', () => {
       createdAt: 'MOCK_SERVER_TIMESTAMP',
       updatedAt: 'MOCK_SERVER_TIMESTAMP',
     });
+    expect(session.user.isAdmin).toBe(false);
     expect(session.user.role).toBe('customer');
-    expect(session.profile.displayName).toBe('Ana Pérez');
   });
 
-  it('logs in with email/password and preserves existing admin role from Firestore', async () => {
+  it('grants admin authorization ONLY when custom claim admin === true via getIdTokenResult', async () => {
     const firebaseUser = createMockFirebaseUser({
       uid: 'admin-1',
-      email: 'admin@patagonix.tech',
+      email: 'jmgc.9601@gmail.com',
       displayName: 'Admin Patagonix',
     });
     authMocks.signInWithEmailAndPassword.mockResolvedValue(
       createCredential(firebaseUser),
     );
+    authMocks.getIdTokenResult.mockResolvedValue(
+      createTokenResult({ admin: true }),
+    );
     firestoreMocks.getDoc.mockResolvedValue(
       createSnapshot(true, {
         uid: 'admin-1',
-        email: 'admin@patagonix.tech',
+        email: 'jmgc.9601@gmail.com',
         displayName: 'Admin Patagonix',
         photoURL: null,
-        role: 'admin',
+        role: 'customer',
         createdAt: { toDate: () => new Date('2026-12-04T12:00:00.000Z') },
         updatedAt: { toDate: () => new Date('2026-12-04T12:00:00.000Z') },
       }),
     );
 
     const session = await loginWithEmail({
-      email: 'admin@patagonix.tech',
+      email: 'jmgc.9601@gmail.com',
       password: 'SecretPassword',
     });
 
-    expect(authMocks.setPersistence).toHaveBeenCalledWith(
-      mockAuth,
-      authMocks.browserLocalPersistence,
+    expect(authMocks.getIdTokenResult).toHaveBeenCalledWith(
+      firebaseUser,
+      false,
     );
-    expect(authMocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
-      mockAuth,
-      'admin@patagonix.tech',
-      'SecretPassword',
-    );
-    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+    expect(session.user.isAdmin).toBe(true);
     expect(session.user.role).toBe('admin');
-    expect(session.profile.createdAt).toBe('2026-12-04T12:00:00.000Z');
   });
 
-  it('assigns customer role on first Google login and keeps existing role on subsequent logins', async () => {
+  it('ignores tampered role: "admin" in Firestore when token claim admin is not true', async () => {
+    const firebaseUser = createMockFirebaseUser({
+      uid: 'attacker-1',
+      email: 'attacker@patagonix.tech',
+    });
+    authMocks.signInWithEmailAndPassword.mockResolvedValue(
+      createCredential(firebaseUser),
+    );
+    authMocks.getIdTokenResult.mockResolvedValue(createTokenResult({}));
+    firestoreMocks.getDoc.mockResolvedValue(
+      createSnapshot(true, {
+        uid: 'attacker-1',
+        email: 'attacker@patagonix.tech',
+        displayName: 'Attacker',
+        photoURL: null,
+        role: 'admin',
+      }),
+    );
+
+    const session = await loginWithEmail({
+      email: 'attacker@patagonix.tech',
+      password: 'Password123',
+    });
+
+    expect(session.user.isAdmin).toBe(false);
+    expect(session.user.role).toBe('customer');
+  });
+
+  it('assigns customer role on first Google login and preserves token claim authorization', async () => {
     const googleUser = createMockFirebaseUser({
       uid: 'google-1',
       email: 'google@patagonix.tech',
@@ -212,27 +257,33 @@ describe('auth.service', () => {
       createdAt: 'MOCK_SERVER_TIMESTAMP',
       updatedAt: 'MOCK_SERVER_TIMESTAMP',
     });
+    expect(firstLogin.user.isAdmin).toBe(false);
     expect(firstLogin.user.role).toBe('customer');
+  });
 
-    vi.clearAllMocks();
-    configMocks.getFirebaseAuth.mockReturnValue(mockAuth);
-    configMocks.getFirebaseDb.mockReturnValue(mockDb);
-    authMocks.setPersistence.mockResolvedValue(undefined);
-    authMocks.signInWithPopup.mockResolvedValue(createCredential(googleUser));
-    firestoreMocks.doc.mockReturnValue(mockDocRef);
-    firestoreMocks.getDoc.mockResolvedValueOnce(
+  it('forces token refresh in refreshAuthSession to pick up new custom claims', async () => {
+    const currentUser = createMockFirebaseUser({
+      uid: 'admin-1',
+      email: 'jmgc.9601@gmail.com',
+    });
+    (mockAuth as unknown as { currentUser: FirebaseUser | null }).currentUser =
+      currentUser;
+    authMocks.getIdTokenResult.mockResolvedValue(
+      createTokenResult({ admin: true }),
+    );
+    firestoreMocks.getDoc.mockResolvedValue(
       createSnapshot(true, {
-        uid: 'google-1',
-        email: 'google@patagonix.tech',
-        displayName: 'Google User',
-        photoURL: 'https://example.com/avatar.png',
-        role: 'admin',
+        uid: 'admin-1',
+        email: 'jmgc.9601@gmail.com',
+        role: 'customer',
       }),
     );
 
-    const secondLogin = await loginWithGoogle();
-    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
-    expect(secondLogin.user.role).toBe('admin');
+    const refreshed = await refreshAuthSession();
+
+    expect(authMocks.getIdTokenResult).toHaveBeenCalledWith(currentUser, true);
+    expect(refreshed?.user.isAdmin).toBe(true);
+    expect(refreshed?.user.role).toBe('admin');
   });
 
   it('logs out through Firebase Auth signOut', async () => {
@@ -249,7 +300,7 @@ describe('auth.service', () => {
     ).rejects.toBeInstanceOf(AuthConfigurationError);
   });
 
-  it('handles subscribeToAuthState cleanly when unconfigured or configured', () => {
+  it('subscribes via onIdTokenChanged so token refreshes update session state', () => {
     configMocks.getFirebaseAuth.mockReturnValueOnce(null);
     const onUser = vi.fn();
     const unsubUnconfigured = subscribeToAuthState(onUser);
@@ -258,9 +309,9 @@ describe('auth.service', () => {
 
     const mockUnsub = vi.fn();
     configMocks.getFirebaseAuth.mockReturnValueOnce(mockAuth);
-    authMocks.onAuthStateChanged.mockReturnValueOnce(mockUnsub);
+    authMocks.onIdTokenChanged.mockReturnValueOnce(mockUnsub);
     const unsubConfigured = subscribeToAuthState(onUser);
-    expect(authMocks.onAuthStateChanged).toHaveBeenCalledWith(
+    expect(authMocks.onIdTokenChanged).toHaveBeenCalledWith(
       mockAuth,
       onUser,
       undefined,

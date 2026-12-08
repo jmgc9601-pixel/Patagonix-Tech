@@ -1,4 +1,11 @@
-import { Cpu, LogOut, Shield, User as UserIcon, ShoppingCart } from 'lucide-react';
+import {
+  Cpu,
+  LogOut,
+  Package,
+  Shield,
+  ShoppingCart,
+  User as UserIcon,
+} from 'lucide-react';
 import { Link, Outlet } from 'react-router-dom';
 import { useAuth } from '../../features/auth/useAuth';
 import { useCart } from '../../features/cart/useCart';
@@ -37,7 +44,10 @@ export function MainLayout() {
             </span>
           </Link>
 
-          <nav aria-label="Navegación de cuenta" className="flex items-center gap-2 sm:gap-3">
+          <nav
+            aria-label="Navegación de cuenta"
+            className="flex flex-wrap items-center gap-2 sm:gap-3"
+          >
             {initializing ? (
               <span className="h-8 w-28 animate-pulse rounded-lg bg-slate-100" />
             ) : isAuthenticated && user ? (
@@ -51,6 +61,14 @@ export function MainLayout() {
                     <span>Admin</span>
                   </Link>
                 )}
+
+                <Link
+                  to="/orders"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:text-sm"
+                >
+                  <Package className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                  <span>Mis pedidos</span>
+                </Link>
 
                 <Link
                   to="/profile"

@@ -22,7 +22,8 @@ coverage
 .env.*
 !.env.example
 
-# Firebase local cache
+# Deployment & Firebase local cache
+.vercel/
 .firebase/
 
 # Editor & OS files

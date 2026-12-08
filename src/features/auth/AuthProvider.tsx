@@ -12,6 +12,7 @@ import {
   loginWithGoogle as signInWithGoogleService,
   logoutUser,
   mapAuthError,
+  refreshAuthSession,
   registerWithEmail,
   subscribeToAuthState,
   syncUserProfile,
@@ -26,7 +27,7 @@ import type {
 } from './auth.types';
 
 /**
- * Provides Firebase authentication state, Firestore role synchronization,
+ * Provides Firebase authentication state, custom-claim authorization (`admin === true`),
  * and auth actions to the application tree.
  */
 export function AuthProvider({ children }: PropsWithChildren) {
@@ -103,7 +104,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const runAuthMutation = useCallback(
-    async (action: () => Promise<AuthSessionResult>): Promise<User | null> => {
+    async (
+      action: () => Promise<AuthSessionResult | null>,
+    ): Promise<User | null> => {
       setError(null);
       setLoading(true);
       mutationInFlightRef.current = true;
@@ -113,7 +116,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const session = await action();
         applySession(session);
         setInitializing(false);
-        return session.user;
+        return session?.user ?? null;
       } catch (authError: unknown) {
         setError(mapAuthError(authError));
         return null;
@@ -142,6 +145,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [runAuthMutation],
   );
 
+  const refreshSession = useCallback(
+    () => runAuthMutation(() => refreshAuthSession()),
+    [runAuthMutation],
+  );
+
   const logout = useCallback(async () => {
     setError(null);
     setLoading(true);
@@ -159,13 +167,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, [applySession]);
 
+  const isAdmin = user?.isAdmin === true;
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       profile,
-      role: user?.role ?? null,
+      role: user ? (isAdmin ? 'admin' : 'customer') : null,
       isAuthenticated: user !== null,
-      isAdmin: user?.role === 'admin',
+      isAdmin,
       initializing,
       loading,
       error,
@@ -173,11 +183,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
       register,
       loginWithGoogle,
       logout,
+      refreshSession,
       clearError,
     }),
     [
       user,
       profile,
+      isAdmin,
       initializing,
       loading,
       error,
@@ -185,6 +197,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       register,
       loginWithGoogle,
       logout,
+      refreshSession,
       clearError,
     ],
   );

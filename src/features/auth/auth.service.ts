@@ -2,7 +2,8 @@ import {
   GoogleAuthProvider,
   browserLocalPersistence,
   createUserWithEmailAndPassword,
-  onAuthStateChanged,
+  getIdTokenResult,
+  onIdTokenChanged,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -59,6 +60,11 @@ interface FirebaseErrorLike {
   message?: string;
 }
 
+export interface SyncUserProfileOptions {
+  overrideDisplayName?: string;
+  forceRefreshToken?: boolean;
+}
+
 export class AuthConfigurationError extends Error {
   readonly code = 'auth/not-configured';
 
@@ -106,8 +112,16 @@ async function ensureSessionPersistence(auth: Auth): Promise<void> {
   await setPersistence(auth, browserLocalPersistence);
 }
 
-function parseUserRole(rawRole: unknown): UserRole {
-  return rawRole === 'admin' ? 'admin' : 'customer';
+async function resolveAdminClaim(
+  firebaseUser: FirebaseUser,
+  forceRefresh = false,
+): Promise<boolean> {
+  const tokenResult = await getIdTokenResult(firebaseUser, forceRefresh);
+  return tokenResult.claims.admin === true;
+}
+
+function resolveAuthoritativeRole(isAdmin: boolean): UserRole {
+  return isAdmin ? 'admin' : 'customer';
 }
 
 function isTimestampLike(value: unknown): value is { toDate: () => Date } {
@@ -132,19 +146,21 @@ function normalizeTimestamp(value: unknown): string {
   return new Date().toISOString();
 }
 
-function toUserSummary(profile: UserProfile): User {
+function toUserSummary(profile: UserProfile, isAdmin: boolean): User {
   return {
     uid: profile.uid,
     email: profile.email,
     displayName: profile.displayName,
     photoURL: profile.photoURL,
-    role: profile.role,
+    role: resolveAuthoritativeRole(isAdmin),
+    isAdmin,
   };
 }
 
 function buildProfileFromSnapshot(
   firebaseUser: FirebaseUser,
   data: Record<string, unknown>,
+  isAdmin: boolean,
 ): UserProfile {
   return {
     uid: firebaseUser.uid,
@@ -158,7 +174,8 @@ function buildProfileFromSnapshot(
         : firebaseUser.displayName,
     photoURL:
       typeof data.photoURL === 'string' ? data.photoURL : firebaseUser.photoURL,
-    role: parseUserRole(data.role),
+    role: resolveAuthoritativeRole(isAdmin),
+    isAdmin,
     createdAt: normalizeTimestamp(data.createdAt),
     updatedAt: normalizeTimestamp(data.updatedAt),
   };
@@ -167,6 +184,7 @@ function buildProfileFromSnapshot(
 async function createCustomerProfile(
   db: Firestore,
   firebaseUser: FirebaseUser,
+  isAdmin: boolean,
   overrideDisplayName?: string,
 ): Promise<UserProfile> {
   const userRef = doc(db, USERS_COLLECTION, firebaseUser.uid);
@@ -191,33 +209,42 @@ async function createCustomerProfile(
     email,
     displayName,
     photoURL,
-    role: 'customer',
+    role: resolveAuthoritativeRole(isAdmin),
+    isAdmin,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 }
 
 /**
- * Retrieves an existing Firestore profile for the authenticated user,
- * or creates one with default 'customer' role if none exists yet.
+ * Retrieves or creates the Firestore user profile while computing admin authorization
+ * exclusively from the Firebase Auth ID token custom claim (`admin === true`).
  */
 export async function syncUserProfile(
   firebaseUser: FirebaseUser,
-  overrideDisplayName?: string,
+  options: SyncUserProfileOptions = {},
 ): Promise<AuthSessionResult> {
   const { db } = requireFirebaseServices();
-  const userRef = doc(db, USERS_COLLECTION, firebaseUser.uid);
-  const snapshot = await getDoc(userRef);
+  const [isAdmin, snapshot] = await Promise.all([
+    resolveAdminClaim(firebaseUser, options.forceRefreshToken ?? false),
+    getDoc(doc(db, USERS_COLLECTION, firebaseUser.uid)),
+  ]);
 
   const profile = snapshot.exists()
     ? buildProfileFromSnapshot(
         firebaseUser,
         snapshot.data() as Record<string, unknown>,
+        isAdmin,
       )
-    : await createCustomerProfile(db, firebaseUser, overrideDisplayName);
+    : await createCustomerProfile(
+        db,
+        firebaseUser,
+        isAdmin,
+        options.overrideDisplayName,
+      );
 
   return {
-    user: toUserSummary(profile),
+    user: toUserSummary(profile, isAdmin),
     profile,
   };
 }
@@ -243,14 +270,16 @@ export async function registerWithEmail({
 
   await updateProfile(credential.user, { displayName: normalizedName });
 
+  const isAdmin = await resolveAdminClaim(credential.user);
   const profile = await createCustomerProfile(
     db,
     credential.user,
+    isAdmin,
     normalizedName,
   );
 
   return {
-    user: toUserSummary(profile),
+    user: toUserSummary(profile, isAdmin),
     profile,
   };
 }
@@ -287,6 +316,20 @@ export async function loginWithGoogle(): Promise<AuthSessionResult> {
 }
 
 /**
+ * Forces an ID token refresh for the current user and returns updated session & claims.
+ */
+export async function refreshAuthSession(): Promise<AuthSessionResult | null> {
+  const auth = getFirebaseAuth();
+  const currentUser = auth?.currentUser;
+
+  if (!currentUser) {
+    return null;
+  }
+
+  return syncUserProfile(currentUser, { forceRefreshToken: true });
+}
+
+/**
  * Signs out the currently authenticated user.
  */
 export async function logoutUser(): Promise<void> {
@@ -299,7 +342,7 @@ export async function logoutUser(): Promise<void> {
 }
 
 /**
- * Subscribes to Firebase Authentication state changes and resolves safely if Firebase is not configured.
+ * Subscribes to Firebase Auth ID token and session changes, ensuring custom claims stay in sync.
  */
 export function subscribeToAuthState(
   onUserChange: (firebaseUser: FirebaseUser | null) => void,
@@ -311,5 +354,5 @@ export function subscribeToAuthState(
     return () => {};
   }
 
-  return onAuthStateChanged(auth, onUserChange, onError);
+  return onIdTokenChanged(auth, onUserChange, onError);
 }

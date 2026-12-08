@@ -6,6 +6,7 @@ export interface User {
   displayName: string | null;
   photoURL: string | null;
   role: UserRole;
+  isAdmin: boolean;
 }
 
 export interface UserProfile extends User {
@@ -45,5 +46,6 @@ export interface AuthContextValue extends AuthState {
   register: (payload: RegisterCredentials) => Promise<User | null>;
   loginWithGoogle: () => Promise<User | null>;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<User | null>;
   clearError: () => void;
 }

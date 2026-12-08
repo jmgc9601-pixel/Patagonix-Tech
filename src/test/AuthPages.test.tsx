@@ -22,6 +22,7 @@ function createAuthValue(
     register: vi.fn().mockResolvedValue(null),
     loginWithGoogle: vi.fn().mockResolvedValue(null),
     logout: vi.fn().mockResolvedValue(undefined),
+    refreshSession: vi.fn().mockResolvedValue(null),
     clearError: vi.fn(),
     ...overrides,
   };
@@ -33,6 +34,7 @@ const sampleCustomer: User = {
   displayName: 'Cliente Demo',
   photoURL: null,
   role: 'customer',
+  isAdmin: false,
 };
 
 describe('Login & Register pages', () => {

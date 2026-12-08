@@ -1,8 +1,8 @@
 # Patagonix Tech
 
-Aplicación SPA de e-commerce desarrollada como proyecto académico con arquitectura modular escalable en React y TypeScript.
+Aplicación SPA de e-commerce desarrollada como proyecto académico con arquitectura modular escalable en React, TypeScript, Firebase y Serverless Functions en Vercel.
 
-> **Estado actual:** Módulo completo de autenticación y autorización implementado (Firebase Auth, perfiles en Firestore, roles `customer` / `admin`, rutas protegidas, `firestore.rules` y suite de pruebas). Las funcionalidades comerciales (catálogo, carrito y checkout) se desarrollarán en etapas posteriores.
+> **Estado actual:** Catálogo, carrito persistente, checkout transaccional en servidor (`/api/orders/checkout`), historial y detalle de pedidos (`/orders`, `/orders/:orderId`), autenticación por Firebase Auth con autorización administrativa mediante custom claims (`admin === true`) y módulo administrativo completo (`/admin`).
 
 ## Stack tecnológico
 
@@ -11,98 +11,88 @@ Aplicación SPA de e-commerce desarrollada como proyecto académico con arquitec
 - **Bundler / Dev Server:** Vite `8.4.1` (`@vitejs/plugin-react@6.3.1`)
 - **Estilos:** TailwindCSS `4.3.5` (`@tailwindcss/vite@4.3.5`)
 - **Enrutamiento:** React Router DOM `7.18.7`
-- **Backend / BaaS SDK:** Firebase SDK `13.4.0` (Authentication y Cloud Firestore)
+- **Backend / BaaS SDK:** Firebase SDK `13.4.0` (Authentication y Cloud Firestore) y Firebase Admin SDK `14.5.1` en endpoints `/api/*`
+- **Serverless Runtime:** `@vercel/node`
 - **Iconografía:** Lucide React `1.87.0`
 - **Testing:** Vitest `5.1.2`, React Testing Library `16.3.3`, `@testing-library/jest-dom@8.0.0`, `jsdom@31.0.1`
 - **Calidad de código:** ESLint `10.16.0` (`typescript-eslint@8.74.0`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`)
 
 ## Requisitos previos
 
-- **Node.js:** `>= 24.12.0` (verificado en `v24.19.0`; requerido por la compatibilidad conjunta de `@firebase/firestore@4.20.0`, `jsdom@31.0.1` y `vitest@5.1.2`)
+- **Node.js:** `>= 24.12.0` (verificado en `v24.19.0`)
 - **npm:** `11.x` (en Windows PowerShell, si la política de ejecución bloquea `npm.ps1`, usar `npm.cmd`)
 - **Git:** `2.x`
 
 ## Estructura del proyecto
 
 ```text
-├── firestore.rules                # Reglas de seguridad de Cloud Firestore
+├── api/
+│   ├── admin/                     # Endpoints protegidos de administración (products, orders)
+│   ├── lib/                       # Inicialización Firebase Admin SDK, auth Bearer y validadores
+│   └── orders/checkout.ts         # Checkout transaccional con verificación de token y stock
 ├── docs/
 │   └── bitacora-ia.md             # Registro de interacciones asistidas por IA
+├── scripts/
+│   └── setAdminClaim.mjs          # Script local controlado para asignar custom claim admin: true
+├── firestore.rules                # Reglas de seguridad basadas en auth.uid y token.admin == true
 └── src/
     ├── app/
-    │   ├── providers/             # Composición de BrowserRouter y AuthProvider
+    │   ├── providers/             # BrowserRouter, AuthProvider y CartProvider
     │   └── routes/                # Rutas públicas, privadas y administrativas
-    ├── components/
-    │   ├── common/                # Componentes reutilizables compartidos
-    │   └── layout/                # Layout principal con navegación según sesión/rol
+    ├── components/layout/         # Layout principal responsive según sesión y permisos
     ├── features/
-    │   ├── auth/                  # Módulo de autenticación y autorización
-    │   │   ├── components/        # Componentes UI reutilizables (AuthCard, AuthFormField, AuthLoadingScreen)
-    │   │   ├── auth.service.ts    # Integración Firebase Auth + Firestore users/{uid} y mapeo de errores
-    │   │   ├── auth.types.ts      # Tipos estrictos (User, UserRole, UserProfile, AuthState)
-    │   │   ├── auth.validation.ts # Validación pura de formularios
-    │   │   ├── authRedirect.ts    # Validación segura de rutas de redirección
-    │   │   ├── AuthContext.ts     # Definición del contexto AuthContext
-    │   │   ├── AuthProvider.tsx   # Gestión de sesión, persistencia, loading y errores
-    │   │   ├── useAuth.ts         # Hook de acceso seguro al contexto
-    │   │   ├── Login.tsx          # Pantalla de inicio de sesión
-    │   │   ├── Register.tsx       # Pantalla de registro
-    │   │   ├── ProtectedRoute.tsx # Guard para usuarios autenticados
-    │   │   └── AdminRoute.tsx     # Guard exclusivo para rol 'admin'
-    │   └── ...                    # Módulos futuros (products, cart, checkout, orders, admin)
-    ├── services/
-    │   ├── firebase/              # Inicialización perezosa de App, Auth y Firestore
-    │   └── storage/               # Adaptadores de almacenamiento futuros
-    └── test/                      # Setup de Vitest/RTL y pruebas unitarias/integración
+    │   ├── admin/                 # Dashboard administrativo (productos y pedidos)
+    │   ├── auth/                  # Autenticación Firebase Auth y autorización por custom claim
+    │   ├── cart/                  # Carrito persistente
+    │   ├── checkout/              # Cliente hacia /api/orders/checkout
+    │   ├── orders/                # Historial (/orders) y detalle (/orders/:orderId)
+    │   └── products/              # Catálogo público y detalle de productos
+    ├── services/firebase/         # Inicialización perezosa de App, Auth y Firestore
+    └── test/                      # Suite de pruebas unitarias y de integración
 ```
 
-## Arquitectura del módulo de autenticación
+## Autorización administrativa y módulo de autenticación
 
-El módulo separa estrictamente **servicios**, **estado/lógica** y **presentación**:
+1. **Fuente de autoridad (`admin === true`):**
+   - La autorización administrativa se determina exclusivamente mediante el **custom claim** `admin === true` del ID token de Firebase Authentication, verificado en el cliente con `getIdTokenResult()` (`auth.service.ts`) y en el servidor con `adminAuth.verifyIdToken()` (`api/lib/adminAuth.ts`) y `request.auth.token.admin == true` (`firestore.rules`).
+   - El campo `role` almacenado en Firestore `users/{uid}` **no se utiliza** como mecanismo de autorización, evitando escalamiento de privilegios si un documento fuese alterado.
+2. **Renovación de sesión y claims:**
+   - `subscribeToAuthState` utiliza `onIdTokenChanged` para mantener sincronizado el estado cuando cambia o se renueva el ID token.
+   - `AuthProvider` expone `refreshSession()` para forzar la actualización del token (`getIdTokenResult(user, true)`) y reflejar nuevos custom claims inmediatamente en `user.isAdmin`, `isAdmin` y `role`.
+3. **Rutas y protección:**
+   - `ProtectedRoute` protege `/profile`, `/orders` y `/orders/:orderId`.
+   - `AdminRoute` protege `/admin` verificando `isAuthenticated && isAdmin && user?.isAdmin === true`.
 
-1. **Servicios (`auth.service.ts` y `firebaseConfig.ts`):**
-   - Configura persistencia de sesión explícita con `browserLocalPersistence`.
-   - Implementa registro con email/contraseña (`createUserWithEmailAndPassword` + `updateProfile`), login tradicional (`signInWithEmailAndPassword`), login con Google (`GoogleAuthProvider` + `signInWithPopup`) y cierre de sesión (`signOut`).
-   - Sincroniza perfiles en `users/{uid}` dentro de Cloud Firestore. Todo usuario nuevo (registro tradicional o primer acceso con Google) recibe automáticamente `role: 'customer'`.
-   - Traduce códigos de error de Firebase (`auth/*`) a mensajes comprensibles en español mediante `mapAuthError`.
-2. **Estado global (`AuthContext.ts`, `AuthProvider.tsx`, `useAuth.ts`):**
-   - Escucha `onAuthStateChanged` para restaurar la sesión persistida al recargar la aplicación (`initializing`).
-   - Expone `user`, `profile`, `role`, `isAuthenticated`, `isAdmin`, `loading`, `initializing`, `error` y acciones (`login`, `register`, `loginWithGoogle`, `logout`, `clearError`).
-   - No expone ninguna operación para modificar roles desde el frontend.
-3. **Presentación y protección de rutas (`Login.tsx`, `Register.tsx`, `ProtectedRoute.tsx`, `AdminRoute.tsx`):**
-   - Formularios responsive *mobile-first* con TailwindCSS, iconografía Lucide React, validación previa al envío, indicador de carga y alerta de errores.
-   - `ProtectedRoute` protege `/profile` redirigiendo usuarios no autenticados a `/login`.
-   - `AdminRoute` protege `/admin` permitiendo acceso únicamente cuando `user.role === 'admin'` (usuarios `customer` son redirigidos a `/unauthorized`).
+## Módulo administrativo (`/admin` y `/api/admin/*`)
 
-## Configuración de Firebase y seguridad
+- **Backend protegido (`api/admin/*`):**
+  - `GET /api/admin/products` y `POST /api/admin/products`: consulta todos los productos (activos e inactivos) y crea productos validados.
+  - `PATCH /api/admin/products/[productId]` y `DELETE /api/admin/products/[productId]`: actualiza campos, precio, stock o disponibilidad, y realiza **desactivación lógica** (`active: false`) sin borrar documentos ni historial de pedidos.
+  - `GET /api/admin/orders`, `GET /api/admin/orders/[orderId]` y `PATCH /api/admin/orders/[orderId]`: consulta todos los pedidos y su detalle, y actualiza estados válidos (`pending`, `processing`, `completed`, `cancelled`).
+  - Todos los endpoints exigen `Authorization: Bearer <token>`, validan firma y expiración mediante Firebase Admin SDK y comprueban `decodedToken.admin === true`.
+- **Dashboard administrativo (`AdminDashboardPage`):**
+  - Sección **Productos**: listado completo (activos e inactivos), filtros, creación, edición, modificación de precio/stock y activación/desactivación lógica.
+  - Sección **Pedidos**: listado global, filtro por estado/búsqueda, vista de detalle y actualización controlada de estado.
 
-1. En **Firebase Console**, crea o selecciona un proyecto y registra una aplicación Web.
-2. En **Authentication → Sign-in method**, habilita:
-   - **Correo electrónico/contraseña** (*Email/Password*)
-   - **Google** (configurando correo de soporte del proyecto)
-3. En **Firestore Database**, crea la base de datos y aplica las reglas definidas en [`firestore.rules`](./firestore.rules) (desde Firebase Console → Firestore → Reglas o mediante `firebase deploy --only firestore:rules`).
-4. Copia `.env.example` a `.env` en la raíz del proyecto y completa únicamente las claves públicas del Web SDK:
+## Variables de entorno
+
+Configura `.env` (o variables de entorno en Vercel) tomando como plantilla `.env.example`:
+
+- **Frontend (públicas `VITE_*`):** `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`.
+- **Backend / Script local (solo servidor, nunca exponer en frontend):** `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`.
+
+## Asignación segura del primer administrador
+
+Por seguridad no existe ningún endpoint público para otorgar permisos administrativos ni valores editables desde la UI. El script local [`scripts/setAdminClaim.mjs`](./scripts/setAdminClaim.mjs) autoriza exclusivamente a la cuenta `jmgc.9601@gmail.com`, verifica que exista en Firebase Authentication y conserva sus demás custom claims:
+
+1. Asegúrate de que la cuenta `jmgc.9601@gmail.com` ya se haya registrado o haya iniciado sesión al menos una vez en la aplicación (para existir en Firebase Authentication).
+2. Configura localmente las variables de servidor `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` y `FIREBASE_PRIVATE_KEY` en `.env.local` (ignorado por Git).
+3. Ejecuta el script controlado:
    ```bash
-   cp .env.example .env
+   npm run admin:set-claim -- jmgc.9601@gmail.com
    ```
-   > **Importante:** Nunca agregues credenciales administrativas (como *Service Account keys* o tokens privados) en variables `VITE_*` ni en el código del navegador. La seguridad real recae en [`firestore.rules`](./firestore.rules), no únicamente en los guards del frontend.
-
-### Reglas de `firestore.rules`
-
-- Cada usuario autenticado puede leer únicamente su propio documento `users/{uid}`.
-- Un usuario puede crear `users/{uid}` únicamente si `request.auth.uid == userId` y `role == 'customer'`.
-- Ningún cliente no administrador puede modificar el campo `role` ni listar la colección `users`.
-- La ruta `admin/{document=**}` y las operaciones administrativas requieren validación en servidor de `role == 'admin'` sobre `users/{request.auth.uid}`.
-
-## Asignación del primer administrador
-
-Por diseño de seguridad, ningún usuario puede registrarse o autoasignarse como `admin` desde la aplicación. Para habilitar el primer administrador:
-
-1. Inicia la aplicación y registra una cuenta normal desde `/register` o inicia sesión por primera vez con Google desde `/login`. Esto creará automáticamente el documento `users/{uid}` con `role: "customer"`.
-2. Ingresa a **Firebase Console → Authentication → Users**, localiza el correo del usuario autorizado y copia su **UID**.
-3. Ve a **Firebase Console → Firestore Database → Datos**, abre la colección `users` y selecciona el documento cuyo ID coincide con ese **UID**.
-4. Edita manualmente el campo `role` cambiando su valor de `"customer"` a `"admin"` y guarda los cambios.
-5. Cierra sesión o recarga la aplicación con ese usuario: `AuthProvider` leerá el perfil actualizado desde Firestore y habilitará el acceso a `/admin`.
+4. **Cómo renovar la sesión en el navegador para reconocer el nuevo custom claim:**
+   - Cierra sesión (`Salir`) en la aplicación e inicia sesión nuevamente con `jmgc.9601@gmail.com`, o fuerza una renovación del ID token (`refreshSession()` / `currentUser.getIdToken(true)`) antes de acceder a `/admin`.
 
 ## Instalación y ejecución
 
@@ -113,7 +103,7 @@ npm install
 # Iniciar servidor de desarrollo
 npm run dev
 
-# Verificar tipos (tsc -b) y generar build de producción
+# Verificar tipos (frontend + api) y generar build de producción
 npm run build
 
 # Previsualizar el build de producción
@@ -133,4 +123,4 @@ npm run test:watch
 
 ## Bitácora de IA
 
-El registro cronológico de prompts, decisiones arquitectónicas y validaciones asistidas por IA se mantiene en [`docs/bitacora-ia.md`](./docs/bitacora-ia.md).
+El registro cronológico de sesiones y decisiones técnicas asistidas por IA se mantiene en [`docs/bitacora-ia.md`](./docs/bitacora-ia.md).

@@ -31,14 +31,30 @@ Registro cronológico de las sesiones de desarrollo asistidas por IA para trazab
 
 - **Objetivo:** Implementar Firebase Authentication (email/password y Google), gestión de perfiles/roles en Firestore (`users/{uid}`), contexto y hook de autenticación, pantallas responsive de `Login` y `Register`, protección de rutas (`ProtectedRoute`, `AdminRoute`), reglas `firestore.rules` y suite de pruebas con mocks.
 - **Archivos implementados/actualizados:**
-  - `src/services/firebase/firebaseConfig.ts`: helpers `getFirebaseAuth()` y `getFirebaseDb()`.
-  - `src/features/auth/auth.types.ts`: tipos estrictos `UserRole`, `User`, `UserProfile`, `LoginCredentials`, `RegisterCredentials`, `AuthState`, `AuthContextValue`.
-  - `src/features/auth/auth.service.ts`: operaciones con Firebase Auth (`browserLocalPersistence`, registro, login, Google OAuth, logout, `onAuthStateChanged`), sincronización de perfil en `users/{uid}` asignando `role: 'customer'` a usuarios nuevos sin permitir cambios de rol desde el frontend, y `mapAuthError`.
-  - `src/features/auth/auth.validation.ts` y `src/features/auth/authRedirect.ts`: validación pura de formularios y redirección segura.
-  - `src/features/auth/AuthContext.ts`, `src/features/auth/AuthProvider.tsx`, `src/features/auth/useAuth.ts`: estado global reactivo con control de concurrencia en registro/login, `initializing`, `loading` y `error`.
-  - `src/features/auth/components/*`, `Login.tsx`, `Register.tsx`, `ProtectedRoute.tsx`, `AdminRoute.tsx`: interfaz mobile-first accesible con TailwindCSS + Lucide React y protección de rutas autenticadas y administrativas.
-  - `src/app/providers/AppProviders.tsx`, `src/app/routes/AppRoutes.tsx`, `src/components/layout/MainLayout.tsx`: integración global de `AuthProvider`, rutas `/`, `/login`, `/register`, `/unauthorized`, `/profile` y `/admin`.
-  - `firestore.rules`: reglas restrictivas por UID y rol `admin` verificado en servidor.
-  - `src/test/auth.service.test.ts`, `src/test/AuthContext.test.tsx`, `src/test/AuthPages.test.tsx`, `src/test/RouteGuards.test.tsx`: cobertura completa con mocks de Firebase Auth y Firestore.
-  - `README.md` y `docs/bitacora-ia.md`: documentación actualizada.
-- **Validaciones ejecutadas:** `npm.cmd run build`, `npm.cmd run lint` y `npm.cmd test`.
+  - `src/services/firebase/firebaseConfig.ts`, `src/features/auth/*`, `src/app/providers/AppProviders.tsx`, `src/app/routes/AppRoutes.tsx`, `src/components/layout/MainLayout.tsx`, `firestore.rules`, `src/test/*`, `README.md` y `docs/bitacora-ia.md`.
+- **Validaciones ejecutadas:** `npm.cmd run build`, `npm.cmd run lint` y `npm.cmd test` (23/23 tests aprobados).
+
+---
+
+## Sesión 4 — 2026-12-07 — Historial y detalle de pedidos
+
+- **Objetivo:** Implementar lectura segura de pedidos del cliente autenticado en `/orders` y `/orders/:orderId` sin modificar checkout, carrito, catálogo, autenticación ni `firestore.rules`.
+- **Archivos implementados/actualizados:**
+  - `src/features/orders/order.types.ts`, `order.service.ts`, `orderFormatters.ts`, `OrderHistoryPage.tsx`, `OrderDetailPage.tsx`.
+  - `src/app/routes/AppRoutes.tsx` y `src/components/layout/MainLayout.tsx` (enlace `"Mis pedidos"` solo autenticado).
+  - `src/test/order.service.test.ts`, `OrderHistoryPage.test.tsx`, `OrderDetailPage.test.tsx`, `OrderRoutes.test.tsx`.
+- **Validaciones ejecutadas:** `npm.cmd run build`, `npm.cmd run lint` y `npm.cmd test` (9 archivos, 45/45 tests aprobados).
+
+---
+
+## Sesión 5 — 2026-12-07 — Módulo administrativo, custom claims y backend protegido
+
+- **Objetivo:** Corregir autorización administrativa para usar el custom claim `admin === true` de Firebase Auth (`getIdTokenResult`), crear script controlado de asignación de claim para `jmgc.9601@gmail.com`, implementar endpoints protegidos en Vercel para productos y pedidos, y construir el dashboard administrativo `/admin`.
+- **Decisiones y archivos implementados/actualizados:**
+  - **Autorización por custom claim:** `auth.types.ts` (`isAdmin: boolean`, `refreshSession`), `auth.service.ts` (`getIdTokenResult`, `onIdTokenChanged`, `refreshAuthSession`, ignorando `users/{uid}.role` como autoridad), `AuthProvider.tsx` y `AdminRoute.tsx`.
+  - **Script controlado:** `scripts/setAdminClaim.mjs` (+ `scripts/setAdminClaim.d.mts` y script `admin:set-claim` en `package.json`) restringido a `jmgc.9601@gmail.com`, verificando existencia en Firebase Auth, preservando otros custom claims y sin imprimir credenciales.
+  - **Backend administrativo (`api/`):** `api/lib/adminAuth.ts`, `api/lib/adminValidators.ts`, `api/admin/products.ts` (`GET`, `POST`), `api/admin/products/[productId].ts` (`PATCH`, `DELETE` desactivación lógica), `api/admin/orders.ts` (`GET`) y `api/admin/orders/[orderId].ts` (`GET`, `PATCH`).
+  - **Frontend administrativo (`src/features/admin/`):** `admin.types.ts`, `admin.service.ts`, `admin.validation.ts`, `AdminDashboardPage.tsx` y componentes reutilizables (`AdminFeedbackBanner`, `AdminProductForm`, `AdminProductsSection`, `AdminOrdersSection`, `AdminOrderDetailPanel`), conectado en `AppRoutes.tsx`.
+  - **Seguridad y compatibilidad:** Se revisó `firestore.rules` y se mantuvo sin modificaciones porque ya exige `request.auth.token.admin == true` y bloquea mutaciones de clientes sobre `orders` y `role`.
+  - **Testing:** Tests actualizados y nuevos en `src/test/admin.api.test.ts`, `AdminDashboardPage.test.tsx`, `setAdminClaim.test.ts`, `auth.service.test.ts`, `AuthContext.test.tsx` y `RouteGuards.test.tsx`.
+- **Validaciones ejecutadas:** `npm.cmd run build`, `npm.cmd run lint`, `npm.cmd test` y verificación del script `scripts/setAdminClaim.mjs`.

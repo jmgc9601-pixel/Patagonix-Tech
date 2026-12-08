@@ -6,6 +6,16 @@ import { AuthContext } from '../features/auth/AuthContext';
 import type { AuthContextValue, User } from '../features/auth/auth.types';
 import { CartProvider } from '../features/cart/CartProvider';
 
+vi.mock('../features/admin/admin.service', () => ({
+  getAdminProducts: vi.fn().mockResolvedValue([]),
+  createAdminProduct: vi.fn(),
+  updateAdminProduct: vi.fn(),
+  deactivateAdminProduct: vi.fn(),
+  getAdminOrders: vi.fn().mockResolvedValue([]),
+  getAdminOrderById: vi.fn(),
+  updateAdminOrderStatus: vi.fn(),
+}));
+
 function renderRoutesWithAuth(
   initialRoute: string,
   overrides?: Partial<AuthContextValue>,
@@ -23,6 +33,7 @@ function renderRoutesWithAuth(
     register: vi.fn().mockResolvedValue(null),
     loginWithGoogle: vi.fn().mockResolvedValue(null),
     logout: vi.fn().mockResolvedValue(undefined),
+    refreshSession: vi.fn().mockResolvedValue(null),
     clearError: vi.fn(),
     ...overrides,
   };
@@ -30,9 +41,9 @@ function renderRoutesWithAuth(
   return render(
     <AuthContext.Provider value={defaultValue}>
       <CartProvider>
-       <MemoryRouter initialEntries={[initialRoute]}>
-        <AppRoutes />
-       </MemoryRouter>
+        <MemoryRouter initialEntries={[initialRoute]}>
+          <AppRoutes />
+        </MemoryRouter>
       </CartProvider>
     </AuthContext.Provider>,
   );
@@ -44,14 +55,16 @@ const customerUser: User = {
   displayName: 'Cliente Demo',
   photoURL: null,
   role: 'customer',
+  isAdmin: false,
 };
 
 const adminUser: User = {
   uid: 'admin-1',
-  email: 'admin@patagonix.tech',
+  email: 'jmgc.9601@gmail.com',
   displayName: 'Admin Demo',
   photoURL: null,
   role: 'admin',
+  isAdmin: true,
 };
 
 describe('Route protection (ProtectedRoute & AdminRoute)', () => {
@@ -112,7 +125,20 @@ describe('Route protection (ProtectedRoute & AdminRoute)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('allows authenticated admin to access /admin', () => {
+  it('blocks access to /admin if user.isAdmin is false even when context role says admin', () => {
+    renderRoutesWithAuth('/admin', {
+      user: { ...customerUser, role: 'admin', isAdmin: false },
+      role: 'admin',
+      isAuthenticated: true,
+      isAdmin: false,
+    });
+
+    expect(
+      screen.getByRole('heading', { name: 'Acceso restringido' }),
+    ).toBeInTheDocument();
+  });
+
+  it('allows authenticated admin with custom claim to access /admin', async () => {
     renderRoutesWithAuth('/admin', {
       user: adminUser,
       role: 'admin',
@@ -121,8 +147,8 @@ describe('Route protection (ProtectedRoute & AdminRoute)', () => {
     });
 
     expect(
-      screen.getByRole('heading', { name: 'Panel de administración' }),
+      await screen.findByRole('heading', { name: 'Panel de administración' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('admin@patagonix.tech')).toBeInTheDocument();
+    expect(screen.getByText('jmgc.9601@gmail.com')).toBeInTheDocument();
   });
 });

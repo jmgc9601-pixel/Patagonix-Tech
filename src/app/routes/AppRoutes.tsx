@@ -1,6 +1,7 @@
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { MainLayout } from '../../components/layout/MainLayout';
+import { AdminDashboardPage } from '../../features/admin/AdminDashboardPage';
 import { AdminRoute } from '../../features/auth/AdminRoute';
 import { Login } from '../../features/auth/Login';
 import { ProtectedRoute } from '../../features/auth/ProtectedRoute';
@@ -9,6 +10,8 @@ import { useAuth } from '../../features/auth/useAuth';
 import { ProductCatalogPage } from '../../features/products/ProductCatalogPage';
 import { ProductDetailPage } from '../../features/products/ProductDetailPage';
 import { CartPage } from '../../features/cart/CartPage';
+import { OrderDetailPage } from '../../features/orders/OrderDetailPage';
+import { OrderHistoryPage } from '../../features/orders/OrderHistoryPage';
 
 function ProfilePage() {
   const { user, profile } = useAuth();
@@ -57,34 +60,6 @@ function ProfilePage() {
   );
 }
 
-function AdminPage() {
-  const { user } = useAuth();
-
-  return (
-    <section className="mx-auto w-full max-w-2xl rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm sm:p-8">
-      <div className="flex items-center gap-3">
-        <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-          <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Panel de administración
-          </h1>
-          <p className="text-sm text-slate-600">
-            Área protegida exclusivamente para usuarios con rol{' '}
-            <code>admin</code>.
-          </p>
-        </div>
-      </div>
-
-      <p className="mt-5 text-sm text-slate-600">
-        Sesión administrativa verificada para{' '}
-        <strong className="text-slate-900">{user?.email}</strong>.
-      </p>
-    </section>
-  );
-}
-
 function UnauthorizedPage() {
   return (
     <section className="mx-auto w-full max-w-lg rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm sm:p-8">
@@ -125,11 +100,13 @@ export function AppRoutes() {
         {/* Rutas privadas para usuarios autenticados */}
         <Route element={<ProtectedRoute />}>
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/orders" element={<OrderHistoryPage />} />
+          <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         </Route>
 
         {/* Rutas exclusivas de administración */}
         <Route element={<AdminRoute />}>
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

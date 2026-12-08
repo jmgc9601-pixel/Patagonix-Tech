@@ -2,7 +2,6 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function isAdmin() {
       return request.auth != null
         && request.auth.token.admin == true;
@@ -67,6 +66,18 @@ service cloud.firestore {
         && request.resource.data.active is bool;
 
       allow delete: if isAdmin();
+    }
+
+    // Órdenes: cada cliente solo consulta sus propias compras
+    match /orders/{orderId} {
+      allow get, list: if request.auth != null
+        && (
+          resource.data.userId == request.auth.uid
+          || isAdmin()
+        );
+
+      // Las órdenes se crean y gestionan desde el servidor
+      allow create, update, delete: if false;
     }
   }
 }

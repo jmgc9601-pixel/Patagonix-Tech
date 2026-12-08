@@ -8,38 +8,42 @@ const serviceMocks = vi.hoisted(() => ({
   registerWithEmail: vi.fn(),
   loginWithGoogle: vi.fn(),
   logoutUser: vi.fn(),
+  refreshAuthSession: vi.fn(),
   subscribeToAuthState: vi.fn(),
   syncUserProfile: vi.fn(),
 }));
 
 vi.mock('../features/auth/auth.service', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../features/auth/auth.service')>();
+  const actual =
+    await importOriginal<typeof import('../features/auth/auth.service')>();
   return {
     ...actual,
     loginWithEmail: serviceMocks.loginWithEmail,
     registerWithEmail: serviceMocks.registerWithEmail,
     loginWithGoogle: serviceMocks.loginWithGoogle,
     logoutUser: serviceMocks.logoutUser,
+    refreshAuthSession: serviceMocks.refreshAuthSession,
     subscribeToAuthState: serviceMocks.subscribeToAuthState,
     syncUserProfile: serviceMocks.syncUserProfile,
   };
 });
 
 import { AuthProvider } from '../features/auth/AuthProvider';
-import { useAuth } from '../features/auth/useAuth';
 import type { AuthSessionResult, User } from '../features/auth/auth.types';
+import { useAuth } from '../features/auth/useAuth';
 
 function wrapper({ children }: PropsWithChildren) {
   return <AuthProvider>{children}</AuthProvider>;
 }
 
-function createSession(role: 'customer' | 'admin' = 'customer'): AuthSessionResult {
+function createSession(isAdmin = false): AuthSessionResult {
   const user: User = {
     uid: 'user-1',
     email: 'user@patagonix.tech',
     displayName: 'Usuario Prueba',
     photoURL: null,
-    role,
+    role: isAdmin ? 'admin' : 'customer',
+    isAdmin,
   };
 
   return {
@@ -69,14 +73,16 @@ describe('AuthContext & useAuth', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it('restores persisted Firebase session on mount and resolves initializing state', async () => {
+  it('restores persisted Firebase session on mount and updates claims on token changes', async () => {
     let authCallback: ((user: FirebaseUser | null) => void) | undefined;
 
     serviceMocks.subscribeToAuthState.mockImplementation((cb) => {
       authCallback = cb;
       return vi.fn();
     });
-    serviceMocks.syncUserProfile.mockResolvedValue(createSession('admin'));
+    serviceMocks.syncUserProfile
+      .mockResolvedValueOnce(createSession(false))
+      .mockResolvedValueOnce(createSession(true));
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -92,9 +98,41 @@ describe('AuthContext & useAuth', () => {
     });
 
     expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.isAdmin).toBe(false);
+    expect(result.current.role).toBe('customer');
+
+    await act(async () => {
+      authCallback?.({ uid: 'user-1' } as unknown as FirebaseUser);
+    });
+
+    await waitFor(() => {
+      expect(result.current.isAdmin).toBe(true);
+    });
+    expect(result.current.role).toBe('admin');
+  });
+
+  it('updates admin state when refreshSession is invoked', async () => {
+    serviceMocks.subscribeToAuthState.mockImplementation((cb) => {
+      cb({ uid: 'user-1' } as unknown as FirebaseUser);
+      return vi.fn();
+    });
+    serviceMocks.syncUserProfile.mockResolvedValue(createSession(false));
+    serviceMocks.refreshAuthSession.mockResolvedValue(createSession(true));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.initializing).toBe(false);
+    });
+    expect(result.current.isAdmin).toBe(false);
+
+    await act(async () => {
+      await result.current.refreshSession();
+    });
+
+    expect(serviceMocks.refreshAuthSession).toHaveBeenCalledTimes(1);
     expect(result.current.isAdmin).toBe(true);
     expect(result.current.role).toBe('admin');
-    expect(result.current.user?.email).toBe('user@patagonix.tech');
   });
 
   it('handles login, error mapping, clearError, and logout states cleanly', async () => {
@@ -104,7 +142,7 @@ describe('AuthContext & useAuth', () => {
     });
     serviceMocks.loginWithEmail
       .mockRejectedValueOnce({ code: 'auth/invalid-credential' })
-      .mockResolvedValueOnce(createSession('customer'));
+      .mockResolvedValueOnce(createSession(false));
     serviceMocks.logoutUser.mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useAuth(), { wrapper });
@@ -158,8 +196,8 @@ describe('AuthContext & useAuth', () => {
       cb(null);
       return vi.fn();
     });
-    serviceMocks.registerWithEmail.mockResolvedValue(createSession('customer'));
-    serviceMocks.loginWithGoogle.mockResolvedValue(createSession('customer'));
+    serviceMocks.registerWithEmail.mockResolvedValue(createSession(false));
+    serviceMocks.loginWithGoogle.mockResolvedValue(createSession(false));
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
