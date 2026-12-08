@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { FieldValue } from 'firebase-admin/firestore';
-import { adminAuth, adminDb } from '../lib/firebaseAdmin';
+import { adminAuth, adminDb } from '../lib/firebaseAdmin.js';
 
 interface CheckoutItem {
   productId: string;

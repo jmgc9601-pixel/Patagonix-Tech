@@ -4,12 +4,12 @@ import {
   requireAdminRequest,
   sendJsonError,
   sendMethodNotAllowed,
-} from '../lib/adminAuth';
+} from '../lib/adminAuth.js';
 import {
   mapAdminProduct,
   validateCreateProductBody,
-} from '../lib/adminValidators';
-import { adminDb } from '../lib/firebaseAdmin';
+} from '../lib/adminValidators.js';
+import { adminDb } from '../lib/firebaseAdmin.js';
 
 export default async function handler(
   req: VercelRequest,

@@ -5,8 +5,8 @@ import {
   requireAdminRequest,
   sendJsonError,
   sendMethodNotAllowed,
-} from '../../lib/adminAuth';
-import { getS3BucketName, getS3Client } from '../../_lib/s3';
+} from '../../lib/adminAuth.js';
+import { getS3BucketName, getS3Client } from '../../_lib/s3.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 

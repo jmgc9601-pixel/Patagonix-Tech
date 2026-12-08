@@ -3,9 +3,9 @@ import {
   requireAdminRequest,
   sendJsonError,
   sendMethodNotAllowed,
-} from '../lib/adminAuth';
-import { mapAdminOrder } from '../lib/adminValidators';
-import { adminDb } from '../lib/firebaseAdmin';
+} from '../lib/adminAuth.js';
+import { mapAdminOrder } from '../lib/adminValidators.js';
+import { adminDb } from '../lib/firebaseAdmin.js';
 
 export default async function handler(
   req: VercelRequest,
