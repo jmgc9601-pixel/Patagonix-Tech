@@ -63,6 +63,9 @@ const MAX_NAME_LENGTH = 120;
 const MAX_CATEGORY_LENGTH = 80;
 const MAX_DESCRIPTION_LENGTH = 2000;
 
+const PRIVATE_PRODUCT_IMAGE_PATH =
+  /^\/api\/images\?key=products(?:%2F|\/)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -101,21 +104,38 @@ function validateImageUrl(value: unknown): ValidationResult<string | null> {
   }
 
   const trimmed = value.trim();
+
   if (trimmed.length === 0) {
     return { ok: true, data: null };
   }
 
+  if (PRIVATE_PRODUCT_IMAGE_PATH.test(trimmed)) {
+    return { ok: true, data: trimmed };
+  }
+
+  if (trimmed.startsWith('/api/images')) {
+    return {
+      ok: false,
+      message: 'La ruta interna de imagen no es válida.',
+    };
+  }
+
   try {
     const parsed = new URL(trimmed);
+
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return {
         ok: false,
         message: 'La URL de imagen debe usar protocolo http o https.',
       };
     }
+
     return { ok: true, data: trimmed };
   } catch {
-    return { ok: false, message: 'La URL de imagen no tiene formato válido.' };
+    return {
+      ok: false,
+      message: 'La URL de imagen no tiene formato válido.',
+    };
   }
 }
 

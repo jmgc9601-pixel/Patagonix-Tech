@@ -1,5 +1,8 @@
 import type { ProductPayload } from './admin.types';
 
+const PRIVATE_PRODUCT_IMAGE_PATH =
+  /^\/api\/images\?key=products(?:%2F|\/)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
+
 export interface ProductFormValues {
   name: string;
   description: string;
@@ -59,18 +62,26 @@ export function validateProductForm(values: ProductFormValues): {
     errors.stock = 'Ingresa un stock entero mayor o igual a 0.';
   }
 
-  const trimmedImage = values.imageUrl.trim();
+    const trimmedImage = values.imageUrl.trim();
   let normalizedImageUrl: string | null = null;
+
   if (trimmedImage.length > 0) {
-    try {
-      const url = new URL(trimmedImage);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        errors.imageUrl = 'La URL debe comenzar por http:// o https://.';
-      } else {
-        normalizedImageUrl = trimmedImage;
+    if (PRIVATE_PRODUCT_IMAGE_PATH.test(trimmedImage)) {
+      normalizedImageUrl = trimmedImage;
+    } else if (trimmedImage.startsWith('/api/images')) {
+      errors.imageUrl = 'La ruta interna de imagen no es válida.';
+    } else {
+      try {
+        const url = new URL(trimmedImage);
+
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+          errors.imageUrl = 'La URL debe comenzar por http:// o https://.';
+        } else {
+          normalizedImageUrl = trimmedImage;
+        }
+      } catch {
+        errors.imageUrl = 'Ingresa una URL válida para la imagen.';
       }
-    } catch {
-      errors.imageUrl = 'Ingresa una URL válida para la imagen.';
     }
   }
 
